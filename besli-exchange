@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <title>Бесли Біржа</title>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+<h1>Бесли Біржа</h1>
+
+<!-- Логин / регистрация -->
+<div id="auth">
+  <input id="email" placeholder="Email">
+  <input id="password" type="password" placeholder="Пароль">
+  <button onclick="signup()">Реєстрація</button>
+  <button onclick="login()">Увійти</button>
+</div>
+
+<!-- Панель юзера -->
+<div id="userPanel" style="display:none;">
+  <h2>Привіт, <span id="userName"></span></h2>
+  <p>Баланс Бесли: <span id="balance">0</span></p>
+  <button onclick="buyToken()">Купити Беслотокин</button>
+</div>
+
+<!-- Панель адміна -->
+<div id="adminPanel" style="display:none;">
+  <h2>Адмін-панель</h2>
+  <input id="newTokenPrice" placeholder="Нова ціна Беслотокин">
+  <button onclick="setTokenPrice()">Змінити ціну токена</button>
+  <h3>Список користувачів</h3>
+  <ul id="usersList"></ul>
+</div>
+
+<canvas id="tokenChart" width="400" height="200"></canvas>
+
+<script>
+  // Firebase конфіг
+  const firebaseConfig = {
+    apiKey: "ВАШ_API_KEY",
+    authDomain: "ВАШ_PROJECT_ID.firebaseapp.com",
+    projectId: "ВАШ_PROJECT_ID",
+    storageBucket: "ВАШ_PROJECT_ID.appspot.com",
+    messagingSenderId: "ВАШ_SENDER_ID",
+    appId: "ВАШ_APP_ID"
+  };
+  const app = firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db = firebase.firestore();
+
+  let currentUser = null;
+  let tokenPrice = 10; // стартова ціна
+
+  // Логин / Регистрация
+  function signup() {
+    const email = document.getElementById('email').value;
+    const password = document.getElementById('password').value;
+    auth.createUserWithEmailAndPassword(email, password)
+      .then((cred) => {
+        db.collection('users').doc(cred.user.uid).set({ balance: 100, isAdmin: false });
+      });
+  }
+
+  function login() {
+    const email = document.getElementById('email').value;
+    const password = document.getElementById('password').value;
+    auth.signInWithEmailAndPassword(email, password);
+  }
+
+  // Слежка за логином
+  auth.onAuthStateChanged(user => {
+    if (user) {
+      currentUser = user;
+      document.getElementById('auth').style.display = 'none';
+      db.collection('users').doc(user.uid).get().then(doc => {
+        const data = doc.data();
+        document.getElementById('userName').innerText = user.email;
+        document.getElementById('balance').innerText = data.balance;
+        if (data.isAdmin) {
+          document.getElementById('adminPanel').style.display = 'block';
+          loadUsers();
+        } else {
+          document.getElementById('userPanel').style.display = 'block';
+        }
+      });
+    }
+  });
+
+  // Покупка токена
+  function buyToken() {
+    const userRef = db.collection('users').doc(currentUser.uid);
+    userRef.get().then(doc => {
+      let balance = doc.data().balance;
+      if (balance >= tokenPrice) {
+        balance -= tokenPrice;
+        userRef.update({ balance });
+        document.getElementById('balance').innerText = balance;
+        alert("Купив Беслотокин!");
+        updateChart();
+      } else {
+        alert("Не вистачає Бесли!");
+      }
+    });
+  }
+
+  // Адмін: змінити ціну токена
+  function setTokenPrice() {
+    const price = Number(document.getElementById('newTokenPrice').value);
+    if (!isNaN(price)) {
+      tokenPrice = price;
+      alert("Ціна токена змінена на " + tokenPrice);
+      updateChart();
+    }
+  }
+
+  // Адмін: список всіх юзерів
+  function loadUsers() {
+    db.collection('users').get().then(snapshot => {
+      const list = document.getElementById('usersList');
+      list.innerHTML = '';
+      snapshot.forEach(doc => {
+        const li = document.createElement('li');
+        li.innerText = doc.id + " | Баланс: " + doc.data().balance;
+        list.appendChild(li);
+      });
+    });
+  }
+
+  // Графік токена
+  const ctx = document.getElementById('tokenChart').getContext('2d');
+  const chart = new Chart(ctx, {
+    type: 'line',
+    data: { labels: [], datasets: [{ label: 'Беслотокин', data: [], borderColor: 'blue' }] },
+    options: { scales: { x: { title: { display: true, text: 'Хід часу' } }, y: { title: { display: true, text: 'Ціна' } } } }
+  });
+
+  function updateChart() {
+    const time = new Date().toLocaleTimeString();
+    chart.data.labels.push(time);
+    chart.data.datasets[0].data.push(tokenPrice);
+    if (chart.data.labels.length > 20) { // максимум 20 точок
+      chart.data.labels.shift();
+      chart.data.datasets[0].data.shift();
+    }
+    chart.update();
+  }
+</script>
+</body>
+</html>
